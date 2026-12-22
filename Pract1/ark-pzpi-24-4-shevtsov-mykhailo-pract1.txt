@@ -1,0 +1,738 @@
+======================================================================
+СЛАЙД 1. Рефакторинг коду на Go
+======================================================================
+
+Правила оформлення програмного коду та методи рефакторингу
+
+Студент: Шевцов Михайло
+Група: ПЗПІ-24-4
+Дата: 17.12.2026
+
+
+======================================================================
+СЛАЙД 2. Вступ: що таке рефакторинг
+======================================================================
+
+Рефакторинг — це зміна внутрішньої структури коду без зміни його зовнішньої поведінки [1]
+
+Код із «запахами»
+довгі функції, дублювання
+
+Чистіший код
+прості функції, чіткі імена
+
+малі кроки під захистом тестів
+
+поведінка та API не змінюються
+
+Навіщо потрібне охайне оформлення та рефакторинг
+
+Чистота
+без дублювання, мертвого коду й «магічних» чисел
+
+Читабельність
+зрозумілі імена, короткі функції, єдиний стиль
+
+Підтримуваність
+зміни дешеві, безпечні й передбачувані
+
+Джерела: [1], [2]
+
+
+======================================================================
+СЛАЙД 3. Вступ: навіщо потрібен рефакторинг коду на Go
+======================================================================
+
+• Рефакторинг змінює структуру, а не поведінку.
+• Мета: менший технічний борг і дешевші зміни.
+• Go: явність, композиція, малі інтерфейси.
+
+--- До: handler робить усе ---
+
+func CreateOrder(w http.ResponseWriter, r *http.Request) {
+    var o Order
+    json.NewDecoder(r.Body).Decode(&o)
+    if len(o.Items) == 0 { w.WriteHeader(400); return }
+    total := 0
+    for _, i := range o.Items { total += i.Price * i.Qty }
+    db.Exec("INSERT INTO orders(total) VALUES(?)", total)
+}
+
+--- Після: одна відповідальність ---
+
+func CreateOrder(w http.ResponseWriter, r *http.Request) {
+    o, err := decodeOrder(r.Body)
+    if err != nil {
+        http.Error(w, err.Error(), http.StatusBadRequest)
+        return
+    }
+    save(r.Context(), o)
+}
+
+
+======================================================================
+СЛАЙД 4. Куди переїхала логіка handler-а
+======================================================================
+
+• decodeOrder: розбір JSON і перевірка запиту.
+• save: підрахунок суми та запис у БД.
+• Handler лише з'єднує кроки.
+
+--- decodeOrder: розбір і валідація ---
+
+func decodeOrder(r io.Reader) (Order, error) {
+  var o Order
+  err := json.NewDecoder(r).Decode(&o)
+  if err != nil || len(o.Items) == 0 {
+    return Order{}, errors.New("invalid order")
+  }
+  return o, nil
+}
+
+--- save: сума й запис у БД ---
+
+func save(ctx context.Context, o Order) {
+  total := Total(o.Items)
+  _, err := db.ExecContext(ctx,
+    "INSERT INTO orders(total) VALUES(?)", total)
+  if err != nil {
+    log.Printf("save order: %v", err)
+  }
+}
+
+
+======================================================================
+СЛАЙД 5. Коли і як рефакторити
+======================================================================
+
+• Запахи: довгі функції, дублювання, вкладеність.
+• Спершу тест, потім малі кроки.
+• Після кожного кроку: go test -race ./...
+
+--- Тест-страховка ---
+
+func TestTotal(t *testing.T) {
+    got := Total([]Item{{Price: 10, Qty: 2}, {Price: 5, Qty: 1}})
+    if got != 25 {
+        t.Errorf("Total = %d, want 25", got)
+    }
+}
+
+--- Дублювання → функція ---
+
+// До: той самий рядок у двох місцях
+log.Printf("user %s logged in", u.Name)
+
+// Після
+func logLogin(u User) {
+    log.Printf("user %s logged in", u.Name)
+}
+
+
+======================================================================
+СЛАЙД 6. Покрокова демонстрація: функція Total
+======================================================================
+
+1. Вибір методу
+Extract Function
+
+2. Аналіз
+суму рахує handler
+
+3. Зміни
+виносимо Total
+
+4. Перевірка
+go test -race
+
+--- До: фрагмент CreateOrder ---
+
+// суму рахує сам handler
+total := 0
+for _, i := range o.Items {
+  total += i.Price * i.Qty
+}
+db.Exec("INSERT INTO orders(total) VALUES(?)", total)
+
+--- Після: окрема функція Total ---
+
+func Total(items []Item) int {
+  total := 0
+  for _, it := range items {
+    total += it.Price * it.Qty
+  }
+  return total
+}
+// у handler і в save:
+total := Total(o.Items)
+
+TestTotal зелений до і після кроку: поведінка не змінилась.
+
+Джерела: [1]
+
+
+======================================================================
+СЛАЙД 7. Структура коду та пакетів
+======================================================================
+
+• Пакет = одна відповідальність; без util і common.
+• Без циклічних залежностей.
+• Інтерфейс оголошує споживач, а не виконавець.
+
+--- До: залежність від конкретного типу ---
+
+package orders
+
+import "app/storage"
+
+func Place(db *storage.Postgres, o Order) error {
+    return db.Save(o)
+}
+
+--- Після: інтерфейс на стороні споживача ---
+
+type Saver interface {
+    Save(ctx context.Context, o Order) error
+}
+
+func Place(ctx context.Context, s Saver, o Order) error {
+    return s.Save(ctx, o)
+}
+
+
+======================================================================
+СЛАЙД 8. Залежності пакетів: схема
+======================================================================
+
+--- До: orders залежить від конкретного типу ---
+
+--- Після: залежність спрямована до інтерфейсу ---
+
+orders
+
+storage
+type Postgres
+
+import storage
+
+тест orders потребує реальної Postgres
+
+main
+
+orders
+type Saver interface
+
+storage
+type Postgres
+
+storage реалізує Saver
+
+orders не знає про storage; main їх з'єднує
+
+Інтерфейс описує споживач (orders): залежність «розвертається», тести працюють із заглушкою.
+
+Джерела: [3], [4]
+
+
+======================================================================
+СЛАЙД 9. Форматування коду
+======================================================================
+
+• gofmt -s спрощує конструкції, goimports групує імпорти.
+• Стиль не обговорюють у рев'ю: його перевіряє CI.
+
+--- До ---
+
+pts := []Point{Point{1, 2}, Point{3, 4}}
+for i, _ := range pts { use(pts[i]) }
+if ok == true { count = count + 1 }
+
+--- Після gofmt -s ---
+
+pts := []Point{{1, 2}, {3, 4}}
+for i := range pts { use(pts[i]) }
+if ok { count++ }
+
+--- Команда ---
+
+$ gofmt -s -l -w . && goimports -w .
+
+
+======================================================================
+СЛАЙД 10. Відступи, дужки та вирівнювання
+======================================================================
+
+• Відступ: одна табуляція на рівень, її ставить gofmt.
+• Фігурна дужка { лише в кінці рядка, інакше помилка компіляції.
+• Зайві круглі дужки прибираємо.
+• Поля й коментарі gofmt вирівнює в колонки.
+
+--- Круглі дужки: до та після gofmt ---
+
+// До
+if (n > 0) && (m > 0) {
+// Після
+if n > 0 && m > 0 {
+
+--- Вирівнювання: до ---
+
+type Config struct {
+  Host string // адреса
+  Port int // порт
+  TimeoutSeconds int // таймаут
+}
+
+--- Вирівнювання: після gofmt ---
+
+type Config struct {
+  Host           string // адреса
+  Port           int    // порт
+  TimeoutSeconds int    // таймаут
+}
+
+Джерела: [3], [4]
+
+
+======================================================================
+СЛАЙД 11. Іменування
+======================================================================
+
+• Абревіатури цілком: ID, URL, HTTP.
+• Без заїкання: user.Service, а не user.UserService.
+• Ресивер коротка літера, однакова для всього типу.
+
+--- До ---
+
+type mgr struct{ d *sql.DB }
+
+func (m *mgr) GetUserByIdFromDb(userId int) (*User, error)
+
+--- Після ---
+
+type UserStore struct{ db *sql.DB }
+
+func (s *UserStore) ByID(ctx context.Context, id int) (*User, error)
+
+--- Заїкання ---
+
+user.UserService → user.Service
+u.GetName() → u.Name()
+
+
+======================================================================
+СЛАЙД 12. Структура проєкту та іменування файлів
+======================================================================
+
+• Файли: малі літери, слова через _ (user_store.go).
+• Тести лежать поруч: *_test.go.
+• cmd/ — точки входу, internal/ — код, закритий для імпорту ззовні.
+
+--- Структура директорій ---
+
+app/
+├── go.mod
+├── cmd/
+│   └── server/main.go
+└── internal/
+    ├── orders/
+    │   ├── service.go
+    │   └── service_test.go
+    └── storage/postgres.go
+
+--- Іменування файлів: до та після ---
+
+// До: CamelCase, загальні назви
+UserStore.go   utils.go   test1.go
+// Після: нижній регістр, змістовні назви
+user_store.go  retry.go   user_store_test.go
+
+Джерела: [3], [6]
+
+
+======================================================================
+СЛАЙД 13. Коментарі
+======================================================================
+
+• Коментар пояснює «чому», код показує «що».
+• TODO(автор), посилання на тікет, Deprecated:.
+• Неочевидні обмеження описуємо обов'язково.
+
+--- До: шум ---
+
+// loop over items
+for _, it := range items {
+    // check if quantity is zero
+    if it.Qty == 0 { continue }
+}
+
+--- Після: причина ---
+
+// Skip zero-qty lines: the payment API rejects them (INC-2041).
+for _, it := range items {
+    if it.Qty == 0 { continue }
+}
+// TODO(ihor): remove after API v2 migration.
+
+
+======================================================================
+СЛАЙД 14. Документування: godoc
+======================================================================
+
+• Пакетний коментар і коментар до кожного експорту.
+• Перше речення починається з імені елемента.
+• Example-функції виконуються як тести.
+
+--- Doc-коментарі ---
+
+// Package retry runs operations with exponential backoff.
+package retry
+
+// Do calls fn until it succeeds or attempts run out.
+func Do(ctx context.Context, attempts int, fn func() error) error
+
+--- Example, що перевіряє go test ---
+
+func ExampleDo() {
+    err := retry.Do(ctx, 3, func() error { return nil })
+    fmt.Println(err)
+    // Output: <nil>
+}
+
+
+======================================================================
+СЛАЙД 15. Техніки рефакторингу
+======================================================================
+
+• Early return замість піраміди if.
+• Extract function для окремих кроків.
+• Константи замість магічних чисел.
+
+--- До: вкладеність ---
+
+if err == nil {
+    if u.Active {
+        if u.Balance >= price {
+            return s.charge(u)
+        }
+    }
+}
+return ErrDenied
+
+--- Після: early return ---
+
+if err != nil { return err }
+if !u.Active { return ErrInactive }
+if u.Balance < price { return ErrNoFunds }
+return s.charge(u)
+
+
+======================================================================
+СЛАЙД 16. Extract Method (виділення методу)
+======================================================================
+
+• Опис: фрагмент коду стає окремою функцією з іменем-наміром.
+• Коли: довга функція або коментар «що тут відбувається».
+• У Go це Extract Function.
+
+--- До ---
+
+func PrintReport(w io.Writer, rows []Row) {
+  sum := 0
+  for _, r := range rows { sum += r.Amount }
+  fmt.Fprintf(w, "Total: %d\n", sum)
+  for _, r := range rows { fmt.Fprintln(w, r.Name) }
+}
+
+--- Після ---
+
+func PrintReport(w io.Writer, rows []Row) {
+  fmt.Fprintf(w, "Total: %d\n", sumAmount(rows))
+  for _, r := range rows { fmt.Fprintln(w, r.Name) }
+}
+
+func sumAmount(rows []Row) int {
+  sum := 0
+  for _, r := range rows { sum += r.Amount }
+  return sum
+}
+
+Джерела: [1]
+
+
+======================================================================
+СЛАЙД 17. Rename Variable (перейменування змінної)
+======================================================================
+
+• Опис: ім'я розкриває намір, а не тип чи скорочення.
+• Довжина імені залежить від області видимості.
+• IDE змінює всі використання за раз.
+
+--- До ---
+
+func calc(d []Item, t float64) float64 {
+  var r float64
+  for _, x := range d {
+    r += x.Price * float64(x.Qty)
+  }
+  return r * (1 + t)
+}
+
+--- Після ---
+
+func totalWithTax(items []Item, taxRate float64) float64 {
+  var subtotal float64
+  for _, item := range items {
+    subtotal += item.Price * float64(item.Qty)
+  }
+  return subtotal * (1 + taxRate)
+}
+
+Джерела: [1]
+
+
+======================================================================
+СЛАЙД 18. Simplify Conditional Expressions
+======================================================================
+
+• Опис: менше гілок і вкладеності в умовах.
+• Прийоми: об'єднання умов, пряме повернення bool.
+• Guard clause (early return) показано вище.
+
+--- До ---
+
+func canEdit(u User) bool {
+  if u.Role == "admin" {
+    return true
+  } else if u.Role == "owner" {
+    return true
+  }
+  return false
+}
+
+--- Після ---
+
+// Об'єднали умови в одне bool-вираження
+func canEdit(u User) bool {
+  return u.Role == "admin" || u.Role == "owner"
+}
+
+// Ролей більше? switch замість else if:
+switch u.Role {
+case "admin", "owner", "editor":
+  return true
+}
+
+Джерела: [1]
+
+
+======================================================================
+СЛАЙД 19. Обробка помилок
+======================================================================
+
+• Помилку або логуємо, або повертаємо.
+• %w зберігає причину, errors.Is перевіряє ланцюжок.
+• Sentinel-помилки для поведінки, не для тексту.
+
+--- До: втрачена причина ---
+
+u, err := repo.Get(id)
+if err != nil {
+    log.Println(err)
+    return fmt.Errorf("failed")
+}
+
+--- Після: контекст + sentinel ---
+
+u, err := repo.Get(ctx, id)
+if errors.Is(err, sql.ErrNoRows) { return nil, ErrNotFound }
+if err != nil {
+    return nil, fmt.Errorf("get user %d: %w", id, err)
+}
+
+
+======================================================================
+СЛАЙД 20. Структури та інтерфейси
+======================================================================
+
+• Глобальний стан → залежність через конструктор.
+• Приймай інтерфейси, повертай структури.
+• Малі інтерфейси легко мокати в тестах.
+
+--- До: глобальний стан ---
+
+var db *sql.DB // global
+
+func GetUser(id int) *User { /* uses db */ }
+
+--- Після: залежність через конструктор ---
+
+type UserRepo interface {
+    Get(ctx context.Context, id int) (*User, error)
+}
+
+type Service struct{ repo UserRepo }
+
+func NewService(r UserRepo) *Service { return &Service{repo: r} }
+
+
+======================================================================
+СЛАЙД 21. Інструменти й автоматизація
+======================================================================
+
+• go vet, staticcheck і race detector ловлять баги.
+• golangci-lint: один конфіг для всіх лінтерів.
+• Усе запускається в CI на кожен PR.
+
+--- Термінал ---
+
+$ go vet ./...
+$ staticcheck ./...
+$ go test -race ./...
+
+--- .golangci.yml ---
+
+linters:
+    enable: [errcheck, govet, staticcheck]
+
+--- GitHub Actions ---
+
+- run: golangci-lint run
+- run: go test -race ./...
+
+
+======================================================================
+СЛАЙД 22. Рефакторинг в IDE та командному рядку
+======================================================================
+
+• GoLand (JetBrains): найповніший набір рефакторингів.
+• VS Code + gopls: Rename, Extract, Inline.
+• Visual Studio й Eclipse мають ті самі операції, але Go там не основна мова.
+
+--- GoLand (JetBrains) ---
+
+Rename            Shift+F6
+Extract Function  Ctrl+Alt+M
+Extract Variable  Ctrl+Alt+V
+Inline            Ctrl+Alt+N
+
+--- VS Code + gopls ---
+
+Rename Symbol     F2
+Refactor...       Ctrl+Shift+R
+Extract function / variable / constant
+
+--- Командний рядок ---
+
+$ gopls rename -w main.go:12:6 NewName
+$ gofmt -r 'a[b:len(a)] -> a[b:]' -w .
+
+Джерела: [9]
+
+
+======================================================================
+СЛАЙД 23. Приклад повного рефакторингу
+======================================================================
+
+• Баги: гонка даних, ігнорована помилка, немає ctx.
+• Кроки: тест → errgroup → контекст.
+• Поведінка та API функції не змінились.
+
+--- Початок ---
+
+func fetchAll(urls []string) (res []string) {
+    for _, u := range urls {
+        go func() {
+            r, _ := http.Get(u)
+            res = append(res, r.Status)
+        }()
+    }
+    return
+}
+
+--- Фінал (errgroup) ---
+
+func FetchAll(ctx context.Context, urls []string) ([]string, error) {
+    g, ctx := errgroup.WithContext(ctx)
+    out := make([]string, len(urls))
+    for i, u := range urls {
+        g.Go(func() (err error) {
+            out[i], err = status(ctx, u)
+            return
+        })
+    }
+    return out, g.Wait()
+}
+
+
+======================================================================
+СЛАЙД 24. Приклад на основі коду студента
+======================================================================
+
+• Rename Variable: a → grades, m → Max.
+• Три значення → структура Stats.
+• range замість індексного циклу.
+• Результат функції той самий.
+
+--- Оригінальний код ---
+
+func process(a []int) (int, int, float64) {
+  m, s := 0, 0
+  for i := 0; i < len(a); i++ {
+    if a[i] > m { m = a[i] }
+    s = s + a[i]
+  }
+  return m, s, float64(s) / float64(len(a))
+}
+
+--- Після рефакторингу ---
+
+type Stats struct{ Max, Sum int; Avg float64 }
+func Summarize(grades []int) Stats {
+  var st Stats
+  for _, grade := range grades {
+    st.Sum += grade
+    st.Max = max(st.Max, grade)
+  }
+  st.Avg = float64(st.Sum) / float64(len(grades))
+  return st
+}
+
+
+======================================================================
+СЛАЙД 25. Висновки
+======================================================================
+
+Оформлення коду
+Єдиний стиль задає gofmt, а не рев'ю.
+Імена передають намір: ID, ByID, без заїкання.
+Коментар пояснює «чому», godoc описує API.
+Пакети й файли мають передбачувану структуру.
+
+Методи
+Extract Function: короткі функції з ясною метою.
+Rename Variable: імена розкривають зміст.
+Simplify Conditional: early return.
+Малі інтерфейси, помилки з %w.
+
+Коли і як
+Коли: дублювання, довгі функції, вкладеність.
+Спершу тест, потім малі кроки.
+Кожен крок: go test ‑race і лінтери в CI.
+Поведінка не змінюється.
+
+Малі кроки + тести + автоматизація = код, який легко читати, перевіряти й змінювати.
+
+
+======================================================================
+СЛАЙД 26. Список використаних джерел
+======================================================================
+
+[1] Fowler M. Refactoring: Improving the Design of Existing Code. 2nd ed. Addison-Wesley, 2018. Каталог: https://refactoring.com/catalog/
+[2] Martin R. C. Clean Code: A Handbook of Agile Software Craftsmanship. Prentice Hall, 2008.
+[3] Effective Go. https://go.dev/doc/effective_go
+[4] Go Wiki: Go Code Review Comments. https://go.dev/wiki/CodeReviewComments
+[5] Go Doc Comments. https://go.dev/doc/comment
+[6] Organizing a Go module. https://go.dev/doc/modules/layout
+[7] Working with Errors in Go 1.13. https://go.dev/blog/go1.13-errors
+[8] Uber Go Style Guide. https://github.com/uber-go/guide/blob/master/style.md
+[9] GoLand Help: Refactoring source code. https://www.jetbrains.com/help/go/refactoring-source-code.html
