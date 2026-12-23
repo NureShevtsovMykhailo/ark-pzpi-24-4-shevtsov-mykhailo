@@ -1,0 +1,300 @@
+Харківський національний університет радіоелектроніки
+
+Факультет комп’ютерних наук
+
+Катедра програмної інженерії
+
+ЗВІТ
+
+до практичного завдання № 2
+
+з дисципліни «Аналіз та рефакторинґ коду»
+
+на тему: «Методи рефакторинґу коду мовою Go»
+
+Виконав
+
+ст. гр. ПЗПІ-24-4
+
+Шевцов Михайло
+
+Перевірив
+
+ст. викладач катедри ПІ
+
+Сокорчук Ігор Петрович
+
+Харків 2026
+
+1 ІСТОРІЯ ЗМІН
+
+№	Дата	Версія звіту	Опис змін та виправлень
+1	23.12.2026	0.1	Створено звіт, додано слайди та програмний код
+
+2 ЗАВДАННЯ
+
+2.1 Мета роботи
+
+Навчитися визначати проблемні ділянки коду та застосувати до них методи рефакторинґу Pull Up Method, Replace Temp with Query і Separate Query from Modifier мовою Go.
+
+2.2 Завдання роботи
+
+Обрати три методи рефакторинґу з книги М. Фаулера «Refactoring. Improving the Design of Existing Code», навести приклади коду, який потребує покращення, та продемонструвати застосування методів. Для кожного методу описати проблему, навести код до і після змін та пояснити переваги. Підготувати презентацію, відеодоповідь і звіт.
+
+Для роботи обрано мову Go та методи Pull Up Method, Replace Temp with Query і Separate Query from Modifier.
+
+3 ОПИС ВИКОНАНОЇ РОБОТИ
+
+3.1 Pull Up Method
+
+Проблема: структури Student та Teacher мають однакові поля імені та ідентичний метод FullName. Будь-яку зміну формату імені потрібно повторювати у двох місцях, тому реалізації з часом можуть розійтися (рисунок Б.5).
+
+У класичному описі метод переносять до батьківського класу [1]. У Go немає класів і наслідування, тому спільні поля та метод винесено в структуру Person, яку вбудовано в обидва типи [4]. Вбудований метод викликається так само, як власний (рисунок Б.6). Дублювання усунено, а кожен тип містить лише особливі для нього поля. Під час створення об’єкта ім’я тепер передається через поле Person.
+
+3.2 Replace Temp with Query
+
+Проблема: метод Total зберігає суму без знижки в тимчасовій змінній basePrice. Обчислення доступне лише всередині цього методу та заважає виділяти інші фрагменти логіки (рисунок Б.7).
+
+Вираз винесено в метод basePrice, який тільки читає поля замовлення [1]. Формула отримала назву та стала доступною іншим методам (рисунок Б.8). Повторне обчислення тут є дешевим. Для ресурсомістких запитів доцільність такої заміни потрібно перевіряти окремо.
+
+3.3 Separate Query from Modifier
+
+Проблема: метод FindDebtorsAndNotify повертає боржників і одночасно змінює список повідомлених читачів. Неможливо переглянути боржників без надсилання повідомлення, а повторний виклик дублює його (рисунок Б.9).
+
+Метод розділено на запит Debtors без побічних дій та модифікатор NotifyDebtors, який змінює стан і нічого не повертає [1]. Модифікатор використовує запит, тому умова відбору не дублюється (рисунок Б.10). Код, якому потрібні обидві дії, викликає два методи послідовно.
+
+3.4 Інструменти
+
+Зміни виконуються малими кроками та перевіряються командами gofmt, go vet і go test [5] (рисунок Б.11). Для перейменування та виділення функцій використовують GoLand або VS Code з мовним сервером gopls (рисунок Б.12). Вбудовування структури для методу Pull Up Method виконано вручну.
+
+4 ВИСНОВКИ
+
+Було розглянуто методи рефакторинґу Pull Up Method, Replace Temp with Query та Separate Query from Modifier і застосовано їх до прикладів мовою Go. Отримано навички усунення дублювання через вбудовування структур, заміни тимчасових змінних методами та відокремлення запитів від модифікаторів. Модульні тести підтвердили, що результати обчислень і сформовані списки після змін збігаються з початковими. Застосування методів зробило код зрозумілішим та зручнішим для подальших змін.
+
+5 ВИКОРИСТАНІ ДЖЕРЕЛА
+
+1. Fowler M. Refactoring: Improving the Design of Existing Code. 2nd ed. Boston : Addison-Wesley, 2018.
+
+2. Refactoring Catalog. URL: https://refactoring.com/catalog/ (дата звернення: 23.12.2026).
+
+3. Effective Go. URL: https://go.dev/doc/effective_go (дата звернення: 23.12.2026).
+
+4. The Go Programming Language Specification. URL: https://go.dev/ref/spec (дата звернення: 23.12.2026).
+
+5. Package testing. URL: https://pkg.go.dev/testing (дата звернення: 23.12.2026).
+
+ДОДАТОК А
+
+Відеозапис
+
+Відеозапис доповіді: https://{URL}
+
+Хронологічний опис відеозапису:
+
+00:00 - Титульний слайд
+
+00:12 - Зміст
+
+00:25 - Що таке рефакторинг
+
+01:05 - Обрані методи
+
+01:32 - Pull Up Method: проблема
+
+02:17 - Pull Up Method: рішення
+
+03:14 - Replace Temp with Query: проблема
+
+03:59 - Replace Temp with Query: рішення
+
+04:50 - Separate Query from Modifier: проблема
+
+05:35 - Separate Query from Modifier: рішення
+
+06:22 - Перевірка тестами
+
+07:16 - Інструменти
+
+07:58 - Висновки
+
+08:42 - Джерела
+
+ДОДАТОК Б
+
+Слайди презентації
+
+Рисунок Б.1 - Титульний слайд
+
+Рисунок Б.2 - Зміст
+
+Рисунок Б.3 - Що таке рефакторинг
+
+Рисунок Б.4 - Обрані методи
+
+Рисунок Б.5 - Pull Up Method: проблема
+
+Рисунок Б.6 - Pull Up Method: рішення
+
+Рисунок Б.7 - Replace Temp with Query: проблема
+
+Рисунок Б.8 - Replace Temp with Query: рішення
+
+Рисунок Б.9 - Separate Query from Modifier: проблема
+
+Рисунок Б.10 - Separate Query from Modifier: рішення
+
+Рисунок Б.11 - Перевірка тестами
+
+Рисунок Б.12 - Інструменти
+
+Рисунок Б.13 - Висновки
+
+Рисунок Б.14 - Джерела
+
+ДОДАТОК В
+
+Програмний код
+
+Файл у GitHub: https://github.com/{репозиторій}/blob/main/Pract2/code_examples.go
+
+В.1 Код до та після рефакторинґу
+
+01  package main
+02
+03  import (
+04      "fmt"
+05      "slices"
+06  )
+07
+08  // Pull Up Method: до рефакторингу
+09
+10  type StudentBefore struct {
+11      FirstName, LastName string
+12  }
+13
+14  func (s StudentBefore) FullName() string {
+15      return s.LastName + " " + s.FirstName
+16  }
+17
+18  type TeacherBefore struct {
+19      FirstName, LastName string
+20  }
+21
+22  func (t TeacherBefore) FullName() string {
+23      return t.LastName + " " + t.FirstName
+24  }
+25
+26  // Pull Up Method: після рефакторингу
+27
+28  type Person struct {
+29      FirstName, LastName string
+30  }
+31
+32  func (p Person) FullName() string {
+33      return p.LastName + " " + p.FirstName
+34  }
+35
+36  type Student struct{ Person }
+37
+38  type Teacher struct{ Person }
+39
+40  // Replace Temp with Query
+41
+42  type Order struct {
+43      Price    float64
+44      Quantity int
+45  }
+46
+47  func (o Order) TotalBefore() float64 {
+48      basePrice := o.Price * float64(o.Quantity)
+49      if basePrice > 1000 {
+50          return basePrice * 0.95
+51      }
+52      return basePrice * 0.98
+53  }
+54
+55  func (o Order) Total() float64 {
+56      if o.basePrice() > 1000 {
+57          return o.basePrice() * 0.95
+58      }
+59      return o.basePrice() * 0.98
+60  }
+61
+62  func (o Order) basePrice() float64 {
+63      return o.Price * float64(o.Quantity)
+64  }
+65
+66  // Separate Query from Modifier
+67
+68  type Loan struct {
+69      Reader   string
+70      DaysLate int
+71  }
+72
+73  type Library struct {
+74      Loans    []Loan
+75      Notified []string
+76  }
+77
+78  func (l *Library) FindDebtorsAndNotify() []string {
+79      var debtors []string
+80      for _, loan := range l.Loans {
+81          if loan.DaysLate > 0 {
+82              debtors = append(debtors, loan.Reader)
+83              l.Notified = append(l.Notified, loan.Reader)
+84          }
+85      }
+86      return debtors
+87  }
+88
+89  func (l *Library) Debtors() []string {
+90      var debtors []string
+91      for _, loan := range l.Loans {
+92          if loan.DaysLate > 0 {
+93              debtors = append(debtors, loan.Reader)
+94          }
+95      }
+96      return debtors
+97  }
+98
+99  func (l *Library) NotifyDebtors() {
+100      for _, reader := range l.Debtors() {
+101          l.Notified = append(l.Notified, reader)
+102      }
+103  }
+104
+
+В.2 Набори даних та перевірка результатів
+
+105  // Набори даних та перевірка результатів
+106
+107  func check(condition bool, message string) {
+108      if !condition {
+109          panic(message)
+110      }
+111  }
+112
+113  func main() {
+114      person := Person{FirstName: "Іван", LastName: "Петренко"}
+115      oldStudent := StudentBefore{FirstName: "Іван", LastName: "Петренко"}
+116      oldTeacher := TeacherBefore{FirstName: "Іван", LastName: "Петренко"}
+117      check(oldStudent.FullName() == (Student{person}).FullName(), "student")
+118      check(oldTeacher.FullName() == (Teacher{person}).FullName(), "teacher")
+119      fmt.Println("Pull Up Method: OK")
+120
+121      for _, quantity := range []int{0, 1, 10, 11, 100} {
+122          order := Order{Price: 100, Quantity: quantity}
+123          check(order.TotalBefore() == order.Total(), "total")
+124          fmt.Printf("quantity=%d total=%.2f\n", quantity, order.Total())
+125      }
+126      fmt.Println("Replace Temp with Query: OK")
+127
+128      loans := []Loan{{Reader: "Іван", DaysLate: 3}, {Reader: "Олена"}}
+129      oldLibrary := Library{Loans: loans}
+130      newLibrary := Library{Loans: loans}
+131      check(slices.Equal(oldLibrary.FindDebtorsAndNotify(), newLibrary.Debtors()), "debtors")
+132      check(len(newLibrary.Notified) == 0, "query changed state")
+133      newLibrary.NotifyDebtors()
+134      check(slices.Equal(oldLibrary.Notified, newLibrary.Notified), "notified")
+135      fmt.Println("Separate Query from Modifier: OK")
+136  }
