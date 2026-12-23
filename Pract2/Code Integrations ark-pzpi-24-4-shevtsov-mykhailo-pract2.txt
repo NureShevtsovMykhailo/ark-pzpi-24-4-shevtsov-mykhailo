@@ -1,0 +1,157 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+// ==================================================
+// МЕТОД 1: Pull Up Method
+// ==================================================
+
+// ------------------ ДО РЕФАКТОРИНГУ ------------------
+
+type StudentBefore struct {
+	FirstName, LastName string
+}
+
+func (s StudentBefore) FullName() string {
+	return s.LastName + " " + s.FirstName
+}
+
+type TeacherBefore struct {
+	FirstName, LastName string
+}
+
+func (t TeacherBefore) FullName() string {
+	return t.LastName + " " + t.FirstName
+}
+
+// ---------------- ПІСЛЯ РЕФАКТОРИНГУ -----------------
+
+type Person struct {
+	FirstName, LastName string
+}
+
+func (p Person) FullName() string {
+	return p.LastName + " " + p.FirstName
+}
+
+type Student struct{ Person }
+
+type Teacher struct{ Person }
+
+// ==================================================
+// МЕТОД 2: Replace Temp with Query
+// ==================================================
+
+type Order struct {
+	Price    float64
+	Quantity int
+}
+
+// ------------------ ДО РЕФАКТОРИНГУ ------------------
+
+func (o Order) TotalBefore() float64 {
+	basePrice := o.Price * float64(o.Quantity)
+	if basePrice > 1000 {
+		return basePrice * 0.95
+	}
+	return basePrice * 0.98
+}
+
+// ---------------- ПІСЛЯ РЕФАКТОРИНГУ -----------------
+
+func (o Order) Total() float64 {
+	if o.basePrice() > 1000 {
+		return o.basePrice() * 0.95
+	}
+	return o.basePrice() * 0.98
+}
+
+func (o Order) basePrice() float64 {
+	return o.Price * float64(o.Quantity)
+}
+
+// ==================================================
+// МЕТОД 3: Separate Query from Modifier
+// ==================================================
+
+type Loan struct {
+	Reader   string
+	DaysLate int
+}
+
+type Library struct {
+	Loans    []Loan
+	Notified []string
+}
+
+// ------------------ ДО РЕФАКТОРИНГУ ------------------
+
+func (l *Library) FindDebtorsAndNotify() []string {
+	var debtors []string
+	for _, loan := range l.Loans {
+		if loan.DaysLate > 0 {
+			debtors = append(debtors, loan.Reader)
+			l.Notified = append(l.Notified, loan.Reader)
+		}
+	}
+	return debtors
+}
+
+// ---------------- ПІСЛЯ РЕФАКТОРИНГУ -----------------
+
+func (l *Library) Debtors() []string {
+	var debtors []string
+	for _, loan := range l.Loans {
+		if loan.DaysLate > 0 {
+			debtors = append(debtors, loan.Reader)
+		}
+	}
+	return debtors
+}
+
+func (l *Library) NotifyDebtors() {
+	for _, reader := range l.Debtors() {
+		l.Notified = append(l.Notified, reader)
+	}
+}
+
+// ==================================================
+// ПЕРЕВІРКА РЕЗУЛЬТАТІВ
+// ==================================================
+
+func check(condition bool, message string) {
+	if !condition {
+		panic(message)
+	}
+}
+
+func main() {
+	// Метод 1
+	person := Person{FirstName: "Іван", LastName: "Петренко"}
+	oldStudent := StudentBefore{FirstName: "Іван", LastName: "Петренко"}
+	oldTeacher := TeacherBefore{FirstName: "Іван", LastName: "Петренко"}
+	check(oldStudent.FullName() == (Student{person}).FullName(), "student")
+	check(oldTeacher.FullName() == (Teacher{person}).FullName(), "teacher")
+	fmt.Println("Pull Up Method: OK")
+
+	// Метод 2
+	for _, quantity := range []int{0, 1, 10, 11, 100} {
+		order := Order{Price: 100, Quantity: quantity}
+		check(order.TotalBefore() == order.Total(), "total")
+		fmt.Printf("quantity=%d total=%.2f\n", quantity, order.Total())
+	}
+	fmt.Println("Replace Temp with Query: OK")
+
+	// Метод 3
+	loans := []Loan{{Reader: "Іван", DaysLate: 3}, {Reader: "Олена"}}
+	oldLibrary := Library{Loans: loans}
+	newLibrary := Library{Loans: loans}
+	check(slices.Equal(oldLibrary.FindDebtorsAndNotify(), newLibrary.Debtors()), "debtors")
+	check(len(newLibrary.Notified) == 0, "query changed state")
+	newLibrary.NotifyDebtors()
+	check(slices.Equal(oldLibrary.Notified, newLibrary.Notified), "notified")
+	fmt.Println("Separate Query from Modifier: OK")
+}
