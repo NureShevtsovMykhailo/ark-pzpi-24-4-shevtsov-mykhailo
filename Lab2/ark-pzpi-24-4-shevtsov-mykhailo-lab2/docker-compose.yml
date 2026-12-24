@@ -1,0 +1,15 @@
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    container_name: moodtrace-db
+    environment:
+      POSTGRES_DB: moodtrace
+      POSTGRES_USER: moodtrace
+      POSTGRES_PASSWORD: moodtrace
+    ports:
+      - "5432:5432"
+    volumes:
+      - moodtrace-data:/var/lib/postgresql/data
+
+volumes:
+  moodtrace-data:

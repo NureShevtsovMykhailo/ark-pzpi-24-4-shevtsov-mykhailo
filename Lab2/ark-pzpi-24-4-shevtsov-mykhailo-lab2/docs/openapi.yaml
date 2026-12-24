@@ -1,0 +1,522 @@
+openapi: 3.0.3
+info:
+  title: MoodTrace API
+  version: '1.0'
+  description: Серверна частина щоденника самопочуття MoodTrace
+servers:
+- url: http://localhost:8080
+security:
+- bearerAuth: []
+paths:
+  /api/auth/register:
+    post:
+      tags:
+      - Auth
+      summary: Реєстрація (створює 5 згод, усі вимкнені)
+      responses:
+        '201':
+          description: JWT
+        '400':
+          description: Валідація
+        '409':
+          description: Email зайнятий
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      security: []
+  /api/auth/login:
+    post:
+      tags:
+      - Auth
+      summary: Вхід
+      responses:
+        '200':
+          description: JWT
+        '401':
+          description: Невірні дані
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      security: []
+  /api/me:
+    get:
+      tags:
+      - Account
+      summary: Поточний користувач
+      responses:
+        '200':
+          description: OK
+  /api/me/settings:
+    get:
+      tags:
+      - Account
+      summary: Налаштування (час вечірнього запитання, пояс)
+      responses:
+        '200':
+          description: OK
+    put:
+      tags:
+      - Account
+      summary: Змінити налаштування
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Невідомий пояс
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Settings'
+  /api/me/fcm-token:
+    put:
+      tags:
+      - Account
+      summary: Зареєструвати FCM-токен
+      responses:
+        '204':
+          description: OK
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FcmToken'
+  /api/me/data:
+    delete:
+      tags:
+      - Privacy
+      summary: Повне видалення даних (згоди відкликаються)
+      responses:
+        '200':
+          description: Видалено
+  /api/consents:
+    get:
+      tags:
+      - Consents
+      summary: Список згод
+      responses:
+        '200':
+          description: OK
+    put:
+      tags:
+      - Consents
+      summary: Змінити згоду; відкликання видаляє дані
+      responses:
+        '200':
+          description: OK
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentUpdate'
+  /api/diary/entries:
+    post:
+      tags:
+      - Diary
+      summary: Додати запис (потрібна згода DIARY)
+      responses:
+        '201':
+          description: Створено
+        '403':
+          description: Немає згоди
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Entry'
+    get:
+      tags:
+      - Diary
+      summary: Список записів
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Немає згоди
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+  /api/diary/entries/{id}:
+    put:
+      tags:
+      - Diary
+      summary: Змінити запис
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Не знайдено
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Entry'
+      parameters:
+      - &id001
+        name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags:
+      - Diary
+      summary: Видалити запис
+      responses:
+        '204':
+          description: OK
+        '404':
+          description: Не знайдено
+      parameters:
+      - *id001
+  /api/sessions:
+    post:
+      tags:
+      - Sessions
+      summary: Почати сесію носіння (згода MOTION)
+      responses:
+        '201':
+          description: Створено
+        '403':
+          description: Немає згоди
+        '409':
+          description: Вже є активна
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartSession'
+  /api/sessions/{id}/stop:
+    post:
+      tags:
+      - Sessions
+      summary: Завершити сесію
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Не знайдено
+        '409':
+          description: Вже завершена
+      parameters:
+      - *id001
+  /api/sessions/{id}/packets:
+    post:
+      tags:
+      - Ingest
+      summary: Пакет від трекера (CRC32, дедуплікація за seq)
+      responses:
+        '201':
+          description: ACCEPTED
+        '200':
+          description: DUPLICATE
+        '403':
+          description: Немає згоди
+        '409':
+          description: Сесія не активна
+        '422':
+          description: CRC не збігається
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Packet'
+      parameters:
+      - *id001
+  /api/episodes:
+    get:
+      tags:
+      - Episodes
+      summary: Епізоди підвищеного пульсу за день (згода PULSE)
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Немає згоди
+      parameters:
+      - name: date
+        in: query
+        schema:
+          type: string
+          format: date
+  /api/episodes/{id}/answer:
+    put:
+      tags:
+      - Episodes
+      summary: Відповідь «Що це було?»
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Не знайдено
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Answer'
+      parameters:
+      - *id001
+  /api/stats/daily:
+    get:
+      tags:
+      - Stats
+      summary: Денні самооцінки та рух, позначка придатності дня
+      responses:
+        '200':
+          description: OK
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date
+  /api/stats/correlation:
+    get:
+      tags:
+      - Stats
+      summary: Спірмен, 95% ДІ або INSUFFICIENT_DATA (< 14 придатних днів)
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Немає згоди
+  /api/summaries:
+    post:
+      tags:
+      - Summaries
+      summary: Підсумок нотаток за період (згоди DIARY і LLM)
+      responses:
+        '201':
+          description: Створено
+        '403':
+          description: Немає згоди
+        '422':
+          description: Немає записів
+        '429':
+          description: Ліміт
+        '502':
+          description: Відповідь моделі не пройшла перевірку
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SummaryRequest'
+    get:
+      tags:
+      - Summaries
+      summary: Збережені підсумки
+      responses:
+        '200':
+          description: OK
+  /api/export:
+    get:
+      tags:
+      - Privacy
+      summary: Експорт усіх даних (JSON)
+      responses:
+        '200':
+          description: OK
+  /api/access-log:
+    get:
+      tags:
+      - Privacy
+      summary: Журнал доступу (останні 100)
+      responses:
+        '200':
+          description: OK
+  /api/research/aggregates:
+    get:
+      tags:
+      - Research
+      summary: Анонімні агрегати (роль RESEARCHER)
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Не дослідник
+  /api/admin/stats:
+    get:
+      tags:
+      - Admin
+      summary: Лічильники (роль ADMIN)
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: Не адміністратор
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Credentials:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+      required:
+      - email
+      - password
+    Settings:
+      type: object
+      properties:
+        eveningTime:
+          type: string
+          example: '21:00'
+        timezone:
+          type: string
+          example: Europe/Kyiv
+      required:
+      - eveningTime
+      - timezone
+    FcmToken:
+      type: object
+      properties:
+        token: &id002
+          type: string
+      required:
+      - token
+    ConsentUpdate:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - DIARY
+          - MOTION
+          - PULSE
+          - LLM
+          - RESEARCH
+        granted:
+          type: boolean
+      required:
+      - type
+      - granted
+    Entry:
+      type: object
+      properties:
+        score:
+          type: integer
+          minimum: 1
+          maximum: 10
+        note: *id002
+        entryDate:
+          type: string
+          format: date
+        tags:
+          type: array
+          items: *id002
+      required:
+      - score
+    StartSession:
+      type: object
+      properties:
+        deviceName: *id002
+    Packet:
+      type: object
+      properties:
+        seq:
+          type: integer
+        startTs:
+          type: integer
+          format: int64
+          description: мс від 1970
+        accel:
+          type: array
+          minItems: 250
+          maxItems: 250
+          items:
+            type: array
+            minItems: 3
+            maxItems: 3
+            items:
+              type: number
+        contact:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            type: integer
+            enum:
+            - 0
+            - 1
+        hr:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            type: integer
+        crc:
+          type: integer
+          format: int64
+      required:
+      - seq
+      - startTs
+      - accel
+      - contact
+      - hr
+      - crc
+    Answer:
+      type: object
+      properties:
+        category:
+          type: string
+          enum:
+          - STRESS
+          - CAFFEINE
+          - ARGUMENT
+          - EXERCISE
+          - OTHER
+          - UNKNOWN
+        freeText:
+          type: string
+          maxLength: 200
+      required:
+      - category
+    SummaryRequest:
+      type: object
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+      required:
+      - from
+      - to
