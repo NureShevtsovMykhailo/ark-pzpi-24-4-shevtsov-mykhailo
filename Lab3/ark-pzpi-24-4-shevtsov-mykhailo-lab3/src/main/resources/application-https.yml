@@ -1,0 +1,7 @@
+# запуск: --spring.profiles.active=https (спершу scripts/generate-dev-cert.ps1)
+server:
+  port: 8443
+  ssl:
+    key-store: file:certs/moodtrace.p12
+    key-store-password: ${KEYSTORE_PASSWORD:changeit}
+    key-store-type: PKCS12

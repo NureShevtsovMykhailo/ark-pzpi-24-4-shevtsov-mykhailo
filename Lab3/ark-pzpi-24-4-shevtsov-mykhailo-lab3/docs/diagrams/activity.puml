@@ -1,0 +1,38 @@
+@startuml
+skinparam shadowing false
+title Діяльність сервера: аналіз тренду самооцінки
+start
+:Отримати GET /api/analytics/trend;
+if (JWT чинний і користувач не заблокований?) then (так)
+else (ні)
+  :401 Unauthorized;
+  stop
+endif
+if (Є згода DIARY?) then (так)
+else (ні)
+  :403 Forbidden;
+  stop
+endif
+if (Період коректний (не більше 366 днів)?) then (так)
+else (ні)
+  :400 Bad Request;
+  stop
+endif
+:Записати дію в журнал доступу;
+:Отримати денні агрегати із самооцінкою;
+if (Днів не менше 8?) then (так)
+  :Обчислити нахил Тейла-Сена;
+  :Застосувати критерій Манна-Кендалла;
+  if (p < 0,05?) then (так)
+    :Напрямок RISING або FALLING;
+  else (ні)
+    :Напрямок STABLE;
+  endif
+else (ні)
+  :INSUFFICIENT_DATA;
+endif
+:Обчислити ковзне середнє та серію днів;
+:Локалізувати примітку (uk / en);
+:200 OK;
+stop
+@enduml

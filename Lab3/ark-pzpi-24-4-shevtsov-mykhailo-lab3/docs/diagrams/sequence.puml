@@ -1,0 +1,31 @@
+@startuml
+skinparam shadowing false
+title Взаємодія: відновлення з резервної копії
+actor Адміністратор as A
+participant JwtAuthFilter as F
+participant BackupController as C
+participant BackupService as S
+participant BackupCrypto as K
+participant BackupFilter as BF
+participant DataEraser as E
+participant AdminAuditService as L
+database PostgreSQL as DB
+A -> F : POST /api/admin/backups/{name}/restore
+F -> DB : знайти користувача (роль, блокування)
+F -> C : запит із роллю ADMIN
+C -> S : restore(name)
+S -> K : decrypt(файл, ключ)
+K --> S : JSON
+S -> DB : хто видалив дані / відкликав згоду після копії
+S -> BF : exclude(таблиці, користувачі)
+BF --> S : відфільтровані рядки
+loop для кожної таблиці
+  S -> DB : INSERT ... ON CONFLICT DO NOTHING
+end
+S -> E : стерти дані без чинної згоди
+E -> DB : DELETE
+S --> C : rowsAdded
+C -> L : log(BACKUP_RESTORED)
+L -> DB : INSERT admin_audit
+C --> A : 200 OK
+@enduml

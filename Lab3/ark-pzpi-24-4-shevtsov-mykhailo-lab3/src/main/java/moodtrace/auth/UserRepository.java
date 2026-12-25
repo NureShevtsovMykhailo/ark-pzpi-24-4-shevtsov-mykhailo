@@ -1,0 +1,14 @@
+package moodtrace.auth;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface UserRepository extends JpaRepository<User, UUID> {
+    Optional<User> findByEmail(String email);
+    boolean existsByEmail(String email);
+    org.springframework.data.domain.Page<User> findByEmailContainingIgnoreCase(
+            String email, org.springframework.data.domain.Pageable pageable);
+    long countByRoleAndBlockedFalse(Role role);
+}
